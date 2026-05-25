@@ -117,6 +117,22 @@ func ReadProcess(pid int) (model.Process, error) {
 			} else if strings.Contains(cgroupStr, "colima") {
 				container = "colima: default"
 			}
+
+		case strings.Contains(cgroupStr, "lxc.payload"):
+			container = lxcRuntimeLabel()
+			if name := extractLXCContainerName(cgroupStr); name != "" {
+				container = lxcRuntimeLabel() + ": " + name
+			}
+
+		case strings.Contains(cgroupStr, "incus.service"):
+			container = "incus (vm)"
+			// QEMU VMs embed the VM name via -name; read cmdline to extract it
+			if cmdBytes, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err == nil {
+				cmdline := strings.ReplaceAll(string(cmdBytes), "\x00", " ")
+				if name := extractFlagValue(cmdline, "-name"); name != "" {
+					container = "incus: " + name + " (vm)"
+				}
+			}
 		}
 	}
 
@@ -329,4 +345,54 @@ func extractContainerID(cgroup, dashPrefix, slashPrefix string) string {
 		}
 	}
 	return ""
+}
+
+// extractLXCContainerName extracts the container/instance name from an LXC/Incus
+// cgroup path. Handles both cgroupv2 (lxc.payload.<name>) and cgroupv1
+// (/lxc.payload/<name>) formats. Strips the liblxc retry suffix (-0, -1, etc.)
+// when present.
+func extractLXCContainerName(cgroup string) string {
+	// cgroupv2: lxc.payload.<name>[/...]
+	if idx := strings.Index(cgroup, "lxc.payload."); idx != -1 {
+		rest := cgroup[idx+len("lxc.payload."):]
+		// Take up to next path separator or end
+		if slash := strings.Index(rest, "/"); slash != -1 {
+			rest = rest[:slash]
+		}
+		// Strip liblxc retry suffix: name ends with -N where N is 0-999
+		rest = stripLXCRetrySuffix(rest)
+		return rest
+	}
+	// cgroupv1: /lxc.payload/<name>
+	if idx := strings.Index(cgroup, "/lxc.payload/"); idx != -1 {
+		rest := cgroup[idx+len("/lxc.payload/"):]
+		if slash := strings.Index(rest, "/"); slash != -1 {
+			rest = rest[:slash]
+		}
+		rest = stripLXCRetrySuffix(rest)
+		return rest
+	}
+	return ""
+}
+
+// stripLXCRetrySuffix removes the liblxc retry suffix (-0 through -999) from a
+// cgroup name. liblxc appends these when the target cgroup already exists.
+func stripLXCRetrySuffix(name string) string {
+	for i := 0; i <= 999; i++ {
+		suffix := "-" + strconv.Itoa(i)
+		if strings.HasSuffix(name, suffix) {
+			return name[:len(name)-len(suffix)]
+		}
+	}
+	return name
+}
+
+// lxcRuntimeLabel returns "incus" if the incus binary is on PATH, "lxc" otherwise.
+// Both Incus and plain LXC use the same lxc.payload cgroup pattern, so we
+// distinguish by which tool is installed.
+func lxcRuntimeLabel() string {
+	if binAvailable("incus") {
+		return "incus"
+	}
+	return "lxc"
 }

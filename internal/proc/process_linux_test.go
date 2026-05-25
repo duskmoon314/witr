@@ -108,3 +108,90 @@ func TestExtractContainerID(t *testing.T) {
 		})
 	}
 }
+
+func TestExtractLXCContainerName(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		cgroup string
+		want   string
+	}{
+		{
+			name:   "cgroupv2 simple container",
+			cgroup: "0::/lxc.payload.mycontainer/init.scope",
+			want:   "mycontainer",
+		},
+		{
+			name:   "cgroupv2 container no subpath",
+			cgroup: "0::/lxc.payload.mycontainer",
+			want:   "mycontainer",
+		},
+		{
+			name:   "cgroupv2 with retry suffix",
+			cgroup: "0::/lxc.payload.mycontainer-0/init.scope",
+			want:   "mycontainer",
+		},
+		{
+			name:   "cgroupv2 with retry suffix -1",
+			cgroup: "0::/lxc.payload.mycontainer-1/init.scope",
+			want:   "mycontainer",
+		},
+		{
+			name:   "cgroupv2 with project prefix",
+			cgroup: "0::/lxc.payload.myproj_mycontainer/init.scope",
+			want:   "myproj_mycontainer",
+		},
+		{
+			name:   "cgroupv1 payload",
+			cgroup: "8:devices:/lxc.payload/mycontainer",
+			want:   "mycontainer",
+		},
+		{
+			name:   "no lxc in cgroup",
+			cgroup: "0::/system.slice/docker-abc123.scope",
+			want:   "",
+		},
+		{
+			name:   "empty cgroup",
+			cgroup: "",
+			want:   "",
+		},
+	}
+
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := extractLXCContainerName(tt.cgroup); got != tt.want {
+				t.Errorf("extractLXCContainerName(%q) = %q, want %q", tt.cgroup, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestStripLXCRetrySuffix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, in, want string
+	}{
+		{"no suffix", "mycontainer", "mycontainer"},
+		{"suffix -0", "mycontainer-0", "mycontainer"},
+		{"suffix -1", "mycontainer-1", "mycontainer"},
+		{"suffix -42", "mycontainer-42", "mycontainer"},
+		{"hyphenated name no suffix", "my-container", "my-container"},
+		{"hyphenated name with suffix", "my-container-0", "my-container"},
+		{"empty", "", ""},
+	}
+
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := stripLXCRetrySuffix(tt.in); got != tt.want {
+				t.Errorf("stripLXCRetrySuffix(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}

@@ -2,6 +2,7 @@ package source
 
 import (
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 
@@ -41,6 +42,20 @@ func detectContainer(ancestry []model.Process) *model.Source {
 			return &model.Source{
 				Type: model.SourceContainer,
 				Name: "containerd",
+			}
+		case strings.Contains(content, "lxc.payload"), strings.Contains(content, "lxc.monitor"):
+			name := "lxc"
+			if _, err := exec.LookPath("incus"); err == nil {
+				name = "incus"
+			}
+			return &model.Source{
+				Type: model.SourceContainer,
+				Name: name,
+			}
+		case strings.Contains(content, "incus.service"):
+			return &model.Source{
+				Type: model.SourceContainer,
+				Name: "incus",
 			}
 		}
 	}
